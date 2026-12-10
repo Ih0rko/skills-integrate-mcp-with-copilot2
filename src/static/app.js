@@ -3,6 +3,65 @@ document.addEventListener("DOMContentLoaded", () => {
   const activitySelect = document.getElementById("activity");
   const signupForm = document.getElementById("signup-form");
   const messageDiv = document.getElementById("message");
+  const signupContainer = document.getElementById("signup-container");
+  const userIcon = document.getElementById("user-icon");
+  const userMenuOptions = document.getElementById("user-menu-options");
+  const loginButton = document.getElementById("login-button");
+  const logoutButton = document.getElementById("logout-button");
+  const loginModal = document.getElementById("login-modal");
+  const loginForm = document.getElementById("login-form");
+  const cancelLogin = document.getElementById("cancel-login");
+  const loginMessage = document.getElementById("login-message");
+
+  let isAdmin = false;
+
+  function getAuthHeaders() {
+    const credentials = sessionStorage.getItem("teacherCredentials");
+    return credentials
+      ? { Authorization: `Basic ${credentials}` }
+      : {};
+  }
+
+  function updateAdminUI() {
+    signupContainer.classList.toggle("hidden", !isAdmin);
+    loginButton.classList.toggle("hidden", isAdmin);
+    logoutButton.classList.toggle("hidden", !isAdmin);
+    userMenuOptions.classList.add("hidden");
+    userIcon.setAttribute("aria-expanded", "false");
+    fetchActivities();
+  }
+
+  async function verifyStoredCredentials() {
+    const credentials = sessionStorage.getItem("teacherCredentials");
+    if (!credentials) {
+      updateAdminUI();
+      return;
+    }
+
+    try {
+      const decoded = atob(credentials);
+      const separator = decoded.indexOf(":");
+      const response = await fetch("/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: decoded.slice(0, separator),
+          password: decoded.slice(separator + 1),
+        }),
+      });
+
+      if (response.ok) {
+        isAdmin = true;
+      } else {
+        sessionStorage.removeItem("teacherCredentials");
+      }
+    } catch (error) {
+      sessionStorage.removeItem("teacherCredentials");
+      console.error("Error verifying stored credentials:", error);
+    }
+
+    updateAdminUI();
+  }
 
   // Function to fetch activities from API
   async function fetchActivities() {
@@ -12,6 +71,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // Clear loading message
       activitiesList.innerHTML = "";
+      activitySelect.innerHTML =
+        '<option value="">-- Select an activity --</option>';
 
       // Populate activities list
       Object.entries(activities).forEach(([name, details]) => {
@@ -30,7 +91,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 ${details.participants
                   .map(
                     (email) =>
-                      `<li><span class="participant-email">${email}</span><button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button></li>`
+                      `<li><span class="participant-email">${email}</span>${isAdmin ? `<button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button>` : ""}</li>`
                   )
                   .join("")}
               </ul>
@@ -80,6 +141,7 @@ document.addEventListener("DOMContentLoaded", () => {
         )}/unregister?email=${encodeURIComponent(email)}`,
         {
           method: "DELETE",
+          headers: getAuthHeaders(),
         }
       );
 
@@ -124,6 +186,7 @@ document.addEventListener("DOMContentLoaded", () => {
         )}/signup?email=${encodeURIComponent(email)}`,
         {
           method: "POST",
+          headers: getAuthHeaders(),
         }
       );
 
@@ -155,6 +218,60 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  userIcon.addEventListener("click", () => {
+    const isHidden = userMenuOptions.classList.toggle("hidden");
+    userIcon.setAttribute("aria-expanded", String(isHidden === false));
+  });
+
+  loginButton.addEventListener("click", () => {
+    loginModal.classList.remove("hidden");
+    loginMessage.classList.add("hidden");
+    document.getElementById("username").focus();
+  });
+
+  cancelLogin.addEventListener("click", () => {
+    loginModal.classList.add("hidden");
+    loginForm.reset();
+  });
+
+  loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const username = document.getElementById("username").value;
+    const password = document.getElementById("password").value;
+
+    try {
+      const response = await fetch("/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.detail || "Login failed");
+      }
+
+      sessionStorage.setItem(
+        "teacherCredentials",
+        btoa(`${username}:${password}`)
+      );
+      isAdmin = true;
+      loginModal.classList.add("hidden");
+      loginForm.reset();
+      updateAdminUI();
+    } catch (error) {
+      loginMessage.textContent = error.message;
+      loginMessage.classList.remove("hidden");
+    }
+  });
+
+  logoutButton.addEventListener("click", () => {
+    sessionStorage.removeItem("teacherCredentials");
+    isAdmin = false;
+    updateAdminUI();
+  });
+
   // Initialize app
-  fetchActivities();
+  verifyStoredCredentials();
 });
